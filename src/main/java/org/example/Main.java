@@ -4,50 +4,47 @@ import java.io.*;
 
 public class Main {
 
-    static String output_path = "";
-    static String output_prefix = "";
-
-    static boolean append_mode = false;
-
-    static int stats_mode = 0;  // 0 - none, 1 - short, 2 - full
-
-    static String wrong_key = "";
-
-    static boolean ints_first_written = false;
-    static boolean floats_first_written = false;
-    static boolean strings_first_written = false;
-
     public static void main(String[] args) {
 
-        int input_index = read_options(args);
+        ApplicationParams params = read_options(args);
 
-        if (check_errors(input_index)) {
+        if (check_errors(params)) {
             System.exit(0);
         }
 
         Stats stat = new Stats();
 
-        if (stats_mode == 0) {
-            for (int i = input_index; i < args.length; i++) {
-                file_processing(args[i]);
+        if (params.stats_mode == StatModes.None) {
+            for (int i = params.error_code_or_input; i < args.length; i++) {
+                FilesIO.file_processing(args[i], params);
             }
         }
         else {
-            for (int i = input_index; i < args.length; i++) {
-                file_processing(args[i], stat);
+            for (int i = params.error_code_or_input; i < args.length; i++) {
+                FilesIO.file_processing(args[i], params, stat);
             }
         }
 
-        switch (stats_mode) {
-            case 0 -> UserMessage.completion(output_path);
-            case 1 -> UserMessage.short_stats(stat, output_path);
-            case 2 -> UserMessage.full_stats(stat, output_path);
+        switch (params.stats_mode) {
+            case StatModes.None -> UserMessage.completion(params.output_path);
+            case StatModes.Short -> UserMessage.short_stats(stat, params.output_path);
+            case StatModes.Full -> UserMessage.full_stats(stat, params.output_path);
         }
 
     }
 
-    static int read_options(String[] opts) {
-        int result = -1;
+    static ApplicationParams read_options(String[] opts) {
+
+        String output_path = "";
+        String output_prefix = "";
+
+        boolean append_mode = false;
+
+        StatModes stats_mode = StatModes.None;
+
+        String wrong_key = "";
+
+        int error_or_input_start = -1;
 
         for (int i = 0; i < opts.length; i++) {
             String temp = opts[i];
@@ -57,10 +54,10 @@ public class Main {
                     append_mode = true;
                     break;
                 case "-s":
-                    if (stats_mode != 2) stats_mode = 1;
+                    if (stats_mode != StatModes.Full) stats_mode = StatModes.Short;
                     break;
                 case "-f":
-                    stats_mode = 2;
+                    stats_mode = StatModes.Full;
                     break;
                 case "-o":
                     if (i+1 < opts.length && !opts[i+1].startsWith("-")) {
@@ -72,7 +69,8 @@ public class Main {
                         break;
                     }
                     else {
-                        return -2;
+                        error_or_input_start = -2;
+                        break;
                     }
                 case "-p":
                     if (i+1 < opts.length) {
@@ -81,25 +79,28 @@ public class Main {
                         break;
                     }
                     else {
-                        return -3;
+                        error_or_input_start = -3;
+                        break;
                     }
                 default:
                     if (opts[i].startsWith("-")) {
                         wrong_key = opts[i];
-                        return -4;
+                        error_or_input_start = -4;
+                        break;
                     }
-                    result = i;
-                    return result;
+                    error_or_input_start = i;
+                    i = opts.length;
+                    break;
             }
         }
 
-        return result;
+        return new ApplicationParams(output_path, output_prefix, wrong_key, append_mode, stats_mode, error_or_input_start);
     }
 
-    static boolean check_errors(int res) {
-        if (res < 0) {
+    static boolean check_errors(ApplicationParams params) {
+        if (params.error_code_or_input < 0) {
 
-            switch (res){
+            switch (params.error_code_or_input){
                 case -1:
                     UserMessage.NoInput();
                     break;
@@ -110,7 +111,7 @@ public class Main {
                     UserMessage.MissingPrefix();
                     break;
                 case -4:
-                    UserMessage.InvalidKey(wrong_key);
+                    UserMessage.InvalidKey(params.wrong_key);
                     break;
             }
 
@@ -118,119 +119,6 @@ public class Main {
         }
 
         return false;
-    }
-
-    static void file_processing(String file) {
-
-        File ints = new File(output_path+output_prefix+"integers.txt");
-        File floats = new File(output_path+output_prefix+"floats.txt");
-        File strings = new File(output_path+output_prefix+"strings.txt");
-
-        try(BufferedReader fr = new BufferedReader(new FileReader(file))) {
-            String line = fr.readLine().stripTrailing();
-            while (line != null) {
-
-                line = line.replace("\n", "");
-
-                Types type = define(line);
-                switch (type) {
-                    case Types.Integer:
-                        write_file(ints, line, append_mode || ints_first_written);
-                        if (!ints_first_written) ints_first_written = true;
-                        break;
-                    case Types.Float:
-                        write_file(floats, line, append_mode || floats_first_written);
-                        if (!floats_first_written) floats_first_written = true;
-                        break;
-                    case Types.String:
-                        write_file(strings, line, append_mode || strings_first_written);
-                        if (!strings_first_written) strings_first_written = true;
-                        break;
-                }
-                line = fr.readLine();
-            }
-        } catch (IOException e) {
-            UserMessage.raise_error(e.getMessage());
-        }
-
-    }
-
-    static void file_processing(String file, Stats stat) {
-        File ints = new File(output_path+output_prefix+"integers.txt");
-        File floats = new File(output_path+output_prefix+"floats.txt");
-        File strings = new File(output_path+output_prefix+"strings.txt");
-
-        try(BufferedReader fr = new BufferedReader(new FileReader(file))) {
-            String line = fr.readLine();
-            while (line != null) {
-
-                line = line.replace("\n", "");
-                Types type = define(line);
-
-                switch (type) {
-                    case Types.Integer:
-                        write_file(ints, line, append_mode || ints_first_written);
-                        stat_gathering(stat, line, Types.Integer);
-                        if (!ints_first_written) ints_first_written = true;
-                        break;
-                    case Types.Float:
-                        write_file(floats, line, append_mode || floats_first_written);
-                        stat_gathering(stat, line, Types.Float);
-                        if (!floats_first_written) floats_first_written = true;
-                        break;
-                    case Types.String:
-                        write_file(strings, line, append_mode || strings_first_written);
-                        stat_gathering(stat, line, Types.String);
-                        if (!strings_first_written) strings_first_written = true;
-                        break;
-                }
-                line = fr.readLine();
-            }
-        } catch (IOException e) {
-            UserMessage.raise_error(e.getMessage());
-        }
-    }
-
-    static void stat_gathering(Stats stat, String value, Types type) {
-        switch (type) {
-            case Types.Integer -> {
-                long true_value = Long.decode(value);
-                stat.ints++;
-                if (stats_mode == 2) {
-                    stat.num_sum += true_value;
-                    if (true_value > stat.num_max) stat.num_max = true_value;
-                    if (true_value < stat.num_min) stat.num_min = true_value;
-                }
-            }
-            case Types.Float -> {
-                double true_value = Double.parseDouble(value);
-                stat.floats++;
-                if (stats_mode == 2) {
-                    stat.num_sum += true_value;
-                    if (true_value > stat.num_max) stat.num_max = true_value;
-                    if (true_value < stat.num_min) stat.num_min = true_value;
-                }
-            }
-            case Types.String -> {
-                stat.strings++;
-                if (stats_mode == 2) {
-                    int len = value.length();
-                    if (len > stat.longest) stat.longest = len;
-                    if (len < stat.shortest) stat.shortest = len;
-                }
-            }
-        }
-    }
-
-    static void write_file(File file, String value, boolean appending) {
-
-        try (FileWriter fr = new FileWriter(file, appending)) {
-            fr.write(value.concat("\n"));
-            fr.flush();
-        } catch (IOException e) {
-            UserMessage.raise_error(e.getMessage());
-        }
-
     }
 
     static Types define(String value) {
@@ -247,10 +135,16 @@ public class Main {
         }
     }
 
-    enum Types {
+    public enum Types {
         Integer,
         Float,
         String
+    }
+
+    public enum StatModes {
+        None,
+        Short,
+        Full
     }
 
 }
